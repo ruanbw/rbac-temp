@@ -1,0 +1,167 @@
+# ---------------------------------------------------------------
+# Shared configuration. Connection coordinates and credentials are not here:
+# they live in the git-ignored profile files (application-local.yml,
+# application-dev.yml, ...). The only committed example is
+# application-local.yml.example.
+# ---------------------------------------------------------------
+spring:
+  application:
+    name: rbac-server
+  profiles:
+    # Local is the only shipped profile. SPRING_PROFILES_ACTIVE can override
+    # it when needed.
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  jackson:
+    # Omits nulls from responses; Result.data opts back in with @JsonInclude(ALWAYS).
+    default-property-inclusion: non_null
+  datasource:
+    # Connection coordinates and credentials live in the profile files
+    # (application-local.yml, application-dev.yml, ...). Those files are
+    # git-ignored and may contain plaintext secrets.
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      pool-name: rbac-server-hikari
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  data:
+    redis:
+      # Host, port and password live in the profile files.
+      timeout: 3s
+      connect-timeout: 3s
+      lettuce:
+        pool:
+          enabled: true
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+
+# ---------------------------------------------------------------------------
+# Application configuration
+# ---------------------------------------------------------------------------
+rbac:
+  bootstrap:
+    admin:
+      # The first administrator. No account is seeded in sql/init.sql, so it
+      # is created only while the table is empty. The username and plaintext
+      # password live in the git-ignored profile files so a shared checkout
+      # never carries a working credential.
+  security:
+    login-throttle:
+      # Defaults are template decisions, not rules: a derived project with a different user base
+      # should review them.
+      max-account-failures: ${RBAC_LOGIN_MAX_ACCOUNT_FAILURES:10}
+      max-client-failures: ${RBAC_LOGIN_MAX_CLIENT_FAILURES:50}
+      window: ${RBAC_LOGIN_WINDOW:5m}
+  audit:
+    jdbc:
+      # Rows in sys_audit_log in addition to the log line. Off until the
+      # table exists.
+      #
+      # The application may only INSERT (and SELECT) here — sql/init.sql
+      # revokes UPDATE and DELETE — so retention is an operator job; its SQL is
+      # documented (but not executed) at the bottom of sql/init.sql.
+      enabled: false
+  web:
+    cors:
+      # Empty means no CORS headers are sent; the Vite dev proxy makes them unnecessary locally.
+      allowed-origins: ${RBAC_CORS_ALLOWED_ORIGINS:}
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  # The API answers with its own Result envelope; these only shape container-level /error
+  # responses. Set here so every profile inherits the safe side.
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-exception: false
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+
+# ---------------------------------------------------------------
+# Actuator: only the health endpoint, and never with details.
+# ---------------------------------------------------------------
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+# ---------------------------------------------------------------
+# OpenAPI 3 / Swagger UI
+# http://localhost:8080/swagger-ui.html
+# http://localhost:8080/v3/api-docs
+#
+# On by default because local is the only shipped profile; tests assert the
+# document is reachable here. Turn it off where the API must stay private.
+# ---------------------------------------------------------------
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: method
+    display-request-duration: true
+    try-it-out-enabled: true
+
+# ---------------------------------------------------------------
+# MyBatis-Plus
+# ---------------------------------------------------------------
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    cache-enabled: false
+    call-setters-on-nulls: true
+    # Java enum names bind by string to the VARCHAR + CHECK status columns;
+    # the stock handler is enough.
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+# ---------------------------------------------------------------
+# Sa-Token
+# Sessions are persisted in Redis (see sa-token-redis-template).
+# ---------------------------------------------------------------
+sa-token:
+  # The browser client (vben) sends `Authorization: Bearer <token>`; Sa-Token strips the prefix
+  # before comparing, so the header carries a standard scheme instead of a custom one.
+  token-name: Authorization
+  token-prefix: Bearer
+  # 8 hours absolute: long enough for an admin shift, short enough that a stolen token dies.
+  timeout: ${SA_TOKEN_TIMEOUT:28800}
+  # 30 minutes of inactivity; an idle session is logged out. Overridable like every other knob:
+  # a kiosk and an admin console do not want the same idle window.
+  active-timeout: ${SA_TOKEN_ACTIVE_TIMEOUT:1800}
+  is-concurrent: true
+  is-share: false
+  # At most three live sessions per account; a fourth evicts the oldest. Without a ceiling a
+  # stolen token survives until its absolute timeout no matter how often the owner logs in.
+  max-login-count: ${SA_TOKEN_MAX_LOGIN_COUNT:3}
+  token-style: uuid
+  is-print: false
+  is-log: false
+  # The token travels in the `Authorization` request header and nowhere else. A cookie would ride along
+  # on cross-site requests and would be readable by any script on the origin; a body or query
+  # parameter puts the token in URLs, and from there into Referer headers and proxy logs.
+  is-read-body: false
+  is-read-cookie: false
+  cookie:
+    # Unused while is-read-cookie is false; set here so flipping it back on fails safe.
+    http-only: true
+    secure: true
+    same-site: Lax

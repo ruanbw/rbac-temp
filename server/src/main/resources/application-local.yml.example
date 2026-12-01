@@ -1,0 +1,26 @@
+# The only committed profile example. Copy it to application-local.yml
+# (git-ignored) and add the plaintext passwords for your machine:
+#
+#   spring.datasource.password
+#   spring.data.redis.password
+#   rbac.bootstrap.admin.password
+#
+# The example deliberately carries no password value, because it is
+# committed. The filled-in copy is what holds the plaintext secrets.
+# The default profile is local, so plain `mvn spring-boot:run` is enough.
+spring:
+  datasource:
+    url: "jdbc:mysql://localhost:3306/rbac?characterEncoding=UTF-8\
+      &connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&preserveInstants=true\
+      &allowPublicKeyRetrieval=true"
+    username: rbac_app
+  data:
+    redis:
+      host: localhost
+      port: 6380
+      database: 0
+
+rbac:
+  bootstrap:
+    admin:
+      username: admin

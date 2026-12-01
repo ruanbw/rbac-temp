@@ -1,0 +1,101 @@
+# ---------------------------------------------------------------
+# AI coding agent artifacts — never commit
+# ---------------------------------------------------------------
+.pi/
+.claude/
+.cursor/
+.windsurf/
+.codex/
+.gemini/
+.aider*
+.continue/
+.cline/
+.roo/
+.agents/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+COPILOT.md
+.github/copilot-instructions.md
+.copilot/
+.mcp.json
+
+# ---------------------------------------------------------------
+# Java / Maven
+# ---------------------------------------------------------------
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+hs_err_pid*
+replay_pid*
+.mvn/timing.properties
+
+# ---------------------------------------------------------------
+# IDE
+# ---------------------------------------------------------------
+.idea/
+.openidea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+!.vscode/extensions.json
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+.factorypath
+.apt_generated/
+.sts4-cache/
+
+# ---------------------------------------------------------------
+# OS
+# ---------------------------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# ---------------------------------------------------------------
+# Local secrets / env — never commit
+# ---------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.local.yml
+*.local.yaml
+*.local.properties
+application-local.yml
+application-local.yaml
+application-local.properties
+# Only application.yml and application-local.yml.example are committed.
+application-dev.yml
+application-test.yml
+application-prod.yml
+application-secret.*
+secrets/
+
+# ---------------------------------------------------------------
+# Logs & runtime
+# ---------------------------------------------------------------
+logs/
+*.log
+*.log.gz
+*.pid
+*.hprof
+.alma-snapshots
+
+# Local review notes — kept out of the repository on purpose
+CODE_REVIEW.md
