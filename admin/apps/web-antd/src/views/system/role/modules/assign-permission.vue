@@ -29,10 +29,16 @@ const treeData = ref<TreeNode[]>([]);
 const checkedKeys = ref<Array<number | string>>([]);
 const expandedKeys = ref<Array<number | string>>([]);
 const nodeMap = ref(new Map<number, TreeNode>());
+/** 加载失败时树为空，此时保存会把角色权限清空，必须拦住 */
+const loaded = ref(false);
 
 const [Modal, modalApi] = useVbenModal({
   async onConfirm() {
     if (!currentRow.value) {
+      return;
+    }
+    if (!loaded.value) {
+      message.warning('权限数据尚未加载完成，请重试');
       return;
     }
     modalApi.lock();
@@ -54,6 +60,7 @@ const [Modal, modalApi] = useVbenModal({
     currentRow.value = modalApi.getData<SystemRoleApi.Role>() ?? null;
     roleName.value = currentRow.value?.name ?? '';
     checkedKeys.value = [];
+    loaded.value = false;
     if (!currentRow.value) {
       return;
     }
@@ -127,6 +134,7 @@ async function loadData(roleId: number) {
             (node) => typeof node.code === 'string' && assigned.has(node.code),
           )
           .map((node) => node.key);
+    loaded.value = true;
   } catch {
     // 错误提示已由请求拦截器统一处理
   } finally {

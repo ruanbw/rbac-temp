@@ -4,6 +4,7 @@ import type { SystemRoleApi } from '#/api';
 
 import { Page, useVbenModal } from '@vben/common-ui';
 import { Plus } from '@vben/icons';
+import { formatDateTime } from '@vben/utils';
 
 import { Button, message, Modal, Tag } from 'ant-design-vue';
 
@@ -69,6 +70,8 @@ const [Grid, gridApi] = useVbenVxeGrid({
       },
       {
         field: 'createdAt',
+        formatter: ({ cellValue }: { cellValue?: null | string }) =>
+          formatDateTime(cellValue ?? undefined) || '-',
         minWidth: 170,
         title: '创建时间',
       },
@@ -140,7 +143,7 @@ function onAssign(row: SystemRoleApi.Role) {
 
 async function onDelete(row: SystemRoleApi.Role) {
   const confirmed = await confirmAction(
-    `确定删除角色「${row.name}」吗？该操作不可恢复。`,
+    `确定删除角色「${row.name}」吗？仍有用户持有该角色时无法删除。`,
     '删除角色',
   );
   if (!confirmed) {

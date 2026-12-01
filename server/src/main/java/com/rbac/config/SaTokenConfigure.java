@@ -12,7 +12,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 /**
  * Registers the Sa-Token interceptor.
  * <p>
- * Every {@code /api/**} endpoint requires a logged-in administrator except the login and
+ * Every {@code /api/**} endpoint requires a logged-in account except the login and
  * logout endpoints and the container's {@code /error} handler. The token travels in the
  * {@code Authorization} request header as a Bearer credential (sa-token strips the prefix).
  * <p>

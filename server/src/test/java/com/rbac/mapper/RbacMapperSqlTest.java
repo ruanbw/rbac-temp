@@ -65,7 +65,10 @@ class RbacMapperSqlTest {
         assertThat(sql)
                 .contains("SELECT DISTINCT p.code")
                 .contains("JOIN sys_role_permission")
-                .contains("r.deleted = 0 AND r.status = 'ENABLED'");
+                .contains("r.deleted = 0 AND r.status = 'ENABLED'")
+                // A disabled node must not be enforced: /auth/codes already hides it, so
+                // leaving it in here would let the API accept what the UI no longer offers.
+                .contains("p.status = 'ENABLED'");
     }
 
     @Test

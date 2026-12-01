@@ -46,27 +46,16 @@ final class PrivilegeGuards {
     /** A delegated role manager may only pass on codes it already holds. */
     static void checkCanGrantPermissions(boolean callerIsAdmin, Collection<String> callerPermissions,
                                          Collection<String> requestedPermissions) {
-        if (callerIsAdmin || requestedPermissions == null || requestedPermissions.isEmpty()) {
-            return;
-        }
-        String denied = missing(callerPermissions, requestedPermissions);
-        if (!denied.isEmpty()) {
-            throw new BizException(BizCode.CANNOT_GRANT_EXCEEDING,
-                    "Cannot grant permissions you do not have: " + denied);
-        }
+        checkNotExceeding(callerIsAdmin, callerPermissions, requestedPermissions,
+                BizCode.CANNOT_GRANT_EXCEEDING, "Cannot grant permissions you do not have: ");
     }
 
     /** A delegated manager may not take over an account that holds more permissions than itself. */
     static void checkCanModifyTarget(boolean callerIsAdmin, Collection<String> callerPermissions,
                                      Collection<String> targetPermissions) {
-        if (callerIsAdmin || targetPermissions == null || targetPermissions.isEmpty()) {
-            return;
-        }
-        String denied = missing(callerPermissions, targetPermissions);
-        if (!denied.isEmpty()) {
-            throw new BizException(BizCode.CANNOT_MODIFY_EXCEEDING,
-                    "Cannot modify a user with permissions you do not have: " + denied);
-        }
+        checkNotExceeding(callerIsAdmin, callerPermissions, targetPermissions,
+                BizCode.CANNOT_MODIFY_EXCEEDING,
+                "Cannot modify a user with permissions you do not have: ");
     }
 
     /**
@@ -76,13 +65,21 @@ final class PrivilegeGuards {
      */
     static void checkCanModifyRole(boolean callerIsAdmin, Collection<String> callerPermissions,
                                    Collection<String> rolePermissions) {
-        if (callerIsAdmin || rolePermissions == null || rolePermissions.isEmpty()) {
+        checkNotExceeding(callerIsAdmin, callerPermissions, rolePermissions,
+                BizCode.CANNOT_MODIFY_EXCEEDING,
+                "Cannot modify a role that grants permissions you do not have: ");
+    }
+
+    /** The single ceiling rule behind the three checks: an admin is unbounded, everyone else is not. */
+    private static void checkNotExceeding(boolean callerIsAdmin, Collection<String> callerPermissions,
+                                          Collection<String> targetPermissions, BizCode code,
+                                          String messagePrefix) {
+        if (callerIsAdmin || targetPermissions == null || targetPermissions.isEmpty()) {
             return;
         }
-        String denied = missing(callerPermissions, rolePermissions);
+        String denied = missing(callerPermissions, targetPermissions);
         if (!denied.isEmpty()) {
-            throw new BizException(BizCode.CANNOT_MODIFY_EXCEEDING,
-                    "Cannot modify a role that grants permissions you do not have: " + denied);
+            throw new BizException(code, messagePrefix + denied);
         }
     }
 

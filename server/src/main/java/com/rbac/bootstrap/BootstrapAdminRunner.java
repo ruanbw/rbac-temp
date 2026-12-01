@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Locale;
 
@@ -52,6 +53,7 @@ public class BootstrapAdminRunner implements ApplicationRunner {
     private final SysRoleMapper roleMapper;
     private final SysUserRoleMapper userRoleMapper;
     private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
 
     public BootstrapAdminRunner(@Value("${rbac.bootstrap.admin.username:}") String username,
                                 @Value("${rbac.bootstrap.admin.password:}") String password,
@@ -59,7 +61,8 @@ public class BootstrapAdminRunner implements ApplicationRunner {
                                 SysUserMapper userMapper,
                                 SysRoleMapper roleMapper,
                                 SysUserRoleMapper userRoleMapper,
-                                TransactionTemplate transactionTemplate) {
+                                TransactionTemplate transactionTemplate,
+                                Clock clock) {
         this.username = username;
         this.password = password;
         this.passwordEncoder = passwordEncoder;
@@ -67,6 +70,7 @@ public class BootstrapAdminRunner implements ApplicationRunner {
         this.roleMapper = roleMapper;
         this.userRoleMapper = userRoleMapper;
         this.transactionTemplate = transactionTemplate;
+        this.clock = clock;
     }
 
     @Override
@@ -95,7 +99,7 @@ public class BootstrapAdminRunner implements ApplicationRunner {
                     + " is missing; sql/init.sql did not run");
         }
 
-        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime now = OffsetDateTime.now(clock);
         SysUser admin = new SysUser();
         admin.setUsername(normalized);
         admin.setPasswordHash(passwordEncoder.encode(password));

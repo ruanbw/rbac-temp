@@ -1,6 +1,8 @@
 package com.rbac.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.rbac.common.audit.Audited;
+import com.rbac.common.audit.AuditTrail;
 import com.rbac.common.error.BizCode;
 import com.rbac.common.exception.BizException;
 import com.rbac.entity.rbac.PermissionStatus;
@@ -10,6 +12,7 @@ import com.rbac.entity.rbac.dto.PermissionRequest;
 import com.rbac.entity.rbac.vo.PermissionVO;
 import com.rbac.entity.rbac.vo.RouteVO;
 import com.rbac.mapper.SysPermissionMapper;
+import com.rbac.mapper.SysRolePermissionMapper;
 import com.rbac.service.PermissionService;
 import com.rbac.service.RbacAuthorities;
 import org.springframework.stereotype.Service;
@@ -24,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * {@inheritDoc}
@@ -37,11 +41,15 @@ import java.util.Set;
 public class PermissionServiceImpl implements PermissionService {
 
     private final SysPermissionMapper permissionMapper;
+    private final SysRolePermissionMapper rolePermissionMapper;
     private final RbacAuthorities authorities;
     private final Clock clock;
 
-    public PermissionServiceImpl(SysPermissionMapper permissionMapper, RbacAuthorities authorities, Clock clock) {
+    public PermissionServiceImpl(SysPermissionMapper permissionMapper,
+                                 SysRolePermissionMapper rolePermissionMapper,
+                                 RbacAuthorities authorities, Clock clock) {
         this.permissionMapper = permissionMapper;
+        this.rolePermissionMapper = rolePermissionMapper;
         this.authorities = authorities;
         this.clock = clock;
     }
@@ -58,6 +66,7 @@ public class PermissionServiceImpl implements PermissionService {
 
     @Override
     @Transactional
+    @Audited(action = "permission.create", targetType = "permission", targetIdFromResult = true)
     public PermissionVO create(PermissionRequest request) {
         validateHierarchy(request, null);
         requireUniqueName(request.name(), null);
@@ -77,6 +86,7 @@ public class PermissionServiceImpl implements PermissionService {
 
     @Override
     @Transactional
+    @Audited(action = "permission.update", targetType = "permission")
     public PermissionVO update(Long id, PermissionRequest request) {
         SysPermission existing = require(id);
         boolean builtIn = Boolean.TRUE.equals(existing.getBuiltIn());
@@ -107,6 +117,7 @@ public class PermissionServiceImpl implements PermissionService {
 
     @Override
     @Transactional
+    @Audited(action = "permission.delete", targetType = "permission", recordChanges = true)
     public void delete(Long id) {
         SysPermission existing = require(id);
         if (Boolean.TRUE.equals(existing.getBuiltIn())) {
@@ -118,6 +129,13 @@ public class PermissionServiceImpl implements PermissionService {
                     "Delete the child nodes first");
         }
         // sys_role_permission.permission_id is ON DELETE CASCADE, so role assignments go with it.
+        // Record the blast radius first: after the delete those rows are gone.
+        List<Long> affectedRoles = rolePermissionMapper.selectRoleIdsByPermissionId(id);
+        if (!affectedRoles.isEmpty()) {
+            AuditTrail.change("roles", "none", affectedRoles.stream()
+                    .map(String::valueOf)
+                    .collect(Collectors.joining(",")));
+        }
         permissionMapper.deleteById(id);
     }
 
@@ -283,10 +301,6 @@ public class PermissionServiceImpl implements PermissionService {
         entity.setKeepAlive(Boolean.TRUE.equals(request.keepAlive()));
     }
 
-    /**
-     * Writes every column, nulls included: switching a menu to a button has to clear its component,
-     * and {@code updateById} would silently keep the old value.
-     */
     /** The fields a built-in node must keep: everything that decides what the node *is*. */
     private static boolean structureChanged(SysPermission existing, PermissionRequest request) {
         return !Objects.equals(existing.getParentId(), request.parentId())
@@ -312,6 +326,10 @@ public class PermissionServiceImpl implements PermissionService {
         entity.setKeepAlive(Boolean.TRUE.equals(request.keepAlive()));
     }
 
+    /**
+     * Writes every column, nulls included: switching a menu to a button has to clear its component,
+     * and {@code updateById} would silently keep the old value.
+     */
     private void writeAll(SysPermission node) {
         permissionMapper.update(null, Wrappers.<SysPermission>lambdaUpdate()
                 .eq(SysPermission::getId, node.getId())

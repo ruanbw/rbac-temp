@@ -172,7 +172,7 @@ function buildSchema(): VbenFormSchema[] {
       rules: z
         .string()
         .min(1, { message: '请输入标题' })
-        .max(50, { message: '标题最多 50 个字符' }),
+        .max(64, { message: '标题最多 64 个字符' }),
     },
     {
       component: 'Input',
@@ -185,7 +185,7 @@ function buildSchema(): VbenFormSchema[] {
       rules: z
         .string()
         .min(1, { message: '请输入名称' })
-        .max(50, { message: '名称最多 50 个字符' })
+        .max(64, { message: '名称最多 64 个字符' })
         .regex(/^[A-Za-z][A-Za-z0-9_]*$/, {
           message: '名称需以字母开头，只能包含字母、数字和下划线',
         }),
@@ -271,6 +271,10 @@ function buildSchema(): VbenFormSchema[] {
       },
       fieldName: 'redirect',
       label: '重定向',
+      rules: z
+        .string()
+        .max(128, { message: '重定向最多 128 个字符' })
+        .nullish(),
     },
     {
       component: 'Input',
@@ -283,6 +287,7 @@ function buildSchema(): VbenFormSchema[] {
       },
       fieldName: 'icon',
       label: '图标',
+      rules: z.string().max(64, { message: '图标最多 64 个字符' }).nullish(),
     },
     {
       component: 'InputNumber',

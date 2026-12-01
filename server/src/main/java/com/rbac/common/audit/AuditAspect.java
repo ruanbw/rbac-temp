@@ -52,8 +52,14 @@ public class AuditAspect {
             throw failure;
         }
 
-        AuditEvent event = build(joinPoint, audited, result);
-        recordAfterCommit(event);
+        try {
+            AuditEvent event = build(joinPoint, audited, result);
+            recordAfterCommit(event);
+        } finally {
+            // The trail is request-thread state: a call that does not record changes must not
+            // leave its entries for the next audited call on the same thread.
+            AuditTrail.drain();
+        }
         return result;
     }
 
@@ -88,19 +94,28 @@ public class AuditAspect {
         return null;
     }
 
-    /** Reads {@code getId()} if the returned value has one; a missing id is not an error. */
-    private static String idOf(Object result) {
+    /**
+     * Reads the returned value's id: {@code getId()} on an entity, {@code id()} on a record VO.
+     * A missing id is not an error — the event is still worth recording.
+     */
+    static String idOf(Object result) {
         if (result == null) {
             return null;
         }
-        try {
-            Object id = result.getClass().getMethod("getId").invoke(result);
-            return id == null ? null : String.valueOf(id);
-        } catch (ReflectiveOperationException noId) {
-            log.debug("audited method returned {} which has no getId(); targetId left blank",
-                    result.getClass().getName());
-            return null;
+        for (String accessor : new String[]{"getId", "id"}) {
+            try {
+                Object id = result.getClass().getMethod(accessor).invoke(result);
+                return id == null ? null : String.valueOf(id);
+            } catch (NoSuchMethodException missing) {
+                // Try the next shape.
+            } catch (ReflectiveOperationException failure) {
+                log.debug("audited method returned {} whose id could not be read", result.getClass().getName());
+                return null;
+            }
         }
+        log.debug("audited method returned {} which has no id accessor; targetId left blank",
+                result.getClass().getName());
+        return null;
     }
 
     private String actor() {

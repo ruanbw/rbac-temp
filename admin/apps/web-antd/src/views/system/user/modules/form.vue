@@ -2,7 +2,7 @@
 import type { VbenFormSchema } from '#/adapter/form';
 import type { SystemUserApi } from '#/api';
 
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 
 import { useVbenModal } from '@vben/common-ui';
 
@@ -175,9 +175,6 @@ const [Modal, modalApi] = useVbenModal({
 });
 
 async function loadRoleOptions() {
-  if (roleOptions.value.length > 0) {
-    return;
-  }
   try {
     const options = await getRoleOptionsApi({ limit: 50 });
     // /roles/options 的 value 是角色数字 id，code 才是角色编码；
@@ -199,8 +196,6 @@ async function loadRoleOptions() {
     // 错误提示已由请求拦截器统一处理
   }
 }
-
-onMounted(loadRoleOptions);
 
 const title = computed(() => (isEdit.value ? '编辑用户' : '新增用户'));
 </script>

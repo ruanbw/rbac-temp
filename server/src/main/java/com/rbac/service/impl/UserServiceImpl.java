@@ -351,6 +351,13 @@ public class UserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impleme
         if (distinct.isEmpty() || distinct.size() > 100) {
             throw new BizException(BizCode.IDS_OUT_OF_RANGE);
         }
+        // A delete that matches nothing is a client error, not a success: it hides a stale id and
+        // makes the batch endpoint disagree with the single one (role delete answers 404).
+        Set<Long> found = listByIds(distinct).stream().map(SysUser::getId).collect(Collectors.toSet());
+        if (found.size() != distinct.size()) {
+            throw new BizException(BizCode.USER_NOT_FOUND, "User not found: "
+                    + distinct.stream().filter(id -> !found.contains(id)).toList());
+        }
 
         Long me = currentUser.id();
         boolean deletingSelf = distinct.contains(me);

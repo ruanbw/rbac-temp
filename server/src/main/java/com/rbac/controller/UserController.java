@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-@Tag(name = "用户管理", description = "查询接口需要 user:read，写接口需要 user:write")
+@Tag(name = "用户管理", description = "查询接口需要 system:user:read，写接口需要 system:user:create/update/delete 中对应的权限码")
 @SecurityRequirement(name = OpenApiConfig.TOKEN_SCHEME)
 @RestController
 @RequestMapping("/api/users")

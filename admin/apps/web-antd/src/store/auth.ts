@@ -39,16 +39,8 @@ export const useAuthStore = defineStore('auth', () => {
       if (accessToken) {
         accessStore.setAccessToken(accessToken);
 
-        // 获取用户信息并存储到 accessStore 中
-        const [fetchUserInfoResult, accessCodes] = await Promise.all([
-          fetchUserInfo(),
-          getAccessCodesApi(),
-        ]);
-
-        userInfo = fetchUserInfoResult;
-
-        userStore.setUserInfo(userInfo);
-        accessStore.setAccessCodes(accessCodes);
+        // 获取用户信息并存储到 accessStore 中（fetchUserInfo 同时刷新权限码）
+        userInfo = await fetchUserInfo();
 
         if (accessStore.loginExpired) {
           accessStore.setLoginExpired(false);
@@ -97,9 +89,19 @@ export const useAuthStore = defineStore('auth', () => {
     });
   }
 
+  /**
+   * 拉取当前用户信息，并同步刷新权限码。
+   *
+   * 权限码在 store 里持久化，刷新页面时不会自动更新；只拉用户信息会让被撤销的按钮在
+   * 重新登录前一直可见。两者在同一个请求里更新，界面不会出现「有菜单无按钮」的中间态。
+   */
   async function fetchUserInfo() {
-    const userInfo = await getUserInfoApi();
+    const [userInfo, accessCodes] = await Promise.all([
+      getUserInfoApi(),
+      getAccessCodesApi(),
+    ]);
     userStore.setUserInfo(userInfo);
+    accessStore.setAccessCodes(accessCodes);
     return userInfo;
   }
 

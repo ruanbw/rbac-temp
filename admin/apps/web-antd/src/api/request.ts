@@ -17,8 +17,6 @@ import { message } from 'ant-design-vue';
 
 import { useAuthStore } from '#/store';
 
-import { refreshTokenApi } from './core';
-
 const { apiURL } = useAppConfig(import.meta.env, import.meta.env.PROD);
 
 function createRequestClient(baseURL: string, options?: RequestClientOptions) {
@@ -47,13 +45,12 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
 
   /**
    * 刷新token逻辑
+   *
+   * 服务端没有刷新接口：令牌到期或被撤销后只能重新登录。这里显式失败，而不是调用一个
+   * 不存在的 /auth/refresh 再收到 404；拦截器捕获后会走 doReAuthenticate。
    */
-  async function doRefreshToken() {
-    const accessStore = useAccessStore();
-    const resp = await refreshTokenApi();
-    const newToken = resp.data;
-    accessStore.setAccessToken(newToken);
-    return newToken;
+  async function doRefreshToken(): Promise<string> {
+    throw new Error('Token refresh is not supported; log in again.');
   }
 
   function formatToken(token: null | string) {

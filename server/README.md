@@ -94,7 +94,9 @@ mysql -u rbac -p rbac \
 改表就改这个文件，再重建数据库（数据会丢）。
 
 接口文档（Swagger UI）：<http://localhost:8080/swagger-ui.html>，OpenAPI JSON 在 `/v3/api-docs`，
-默认打开。健康检查在 `/actuator/health`。
+默认打开。**生产环境必须在 `application-prod.yml` 里设 `springdoc.api-docs.enabled: false` 与
+`springdoc.swagger-ui.enabled: false`**，否则接口清单和权限码对匿名访问者可见。
+健康检查在 `/actuator/health`。
 
 ## 管理端
 

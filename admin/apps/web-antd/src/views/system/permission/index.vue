@@ -126,7 +126,7 @@ function onEdit(row: Permission) {
 
 async function onDelete(row: Permission) {
   const confirmed = await confirmAction(
-    `确定删除「${row.title}」吗？存在子节点时无法删除。`,
+    `确定删除「${row.title}」吗？存在子节点时无法删除；删除后该节点在所有角色上的授权会一并移除。`,
     '删除权限',
   );
   if (!confirmed) {

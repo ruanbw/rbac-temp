@@ -4,6 +4,7 @@ import type { SystemUserApi } from '#/api';
 
 import { Page, useVbenModal } from '@vben/common-ui';
 import { Plus } from '@vben/icons';
+import { formatDateTime } from '@vben/utils';
 
 import { Button, message, Modal, Tag } from 'ant-design-vue';
 
@@ -64,6 +65,8 @@ const [Grid, gridApi] = useVbenVxeGrid({
       },
       {
         field: 'createdAt',
+        formatter: ({ cellValue }: { cellValue?: null | string }) =>
+          formatDateTime(cellValue ?? undefined) || '-',
         minWidth: 170,
         title: '创建时间',
       },

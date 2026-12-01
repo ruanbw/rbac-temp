@@ -12,6 +12,7 @@ import tools.jackson.databind.exc.InvalidFormatException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -213,6 +214,17 @@ public class GlobalExceptionHandler {
         recordDenied(BizCode.PERMISSION_DENIED.auditEvent(),
                 Map.of("permission", String.valueOf(ex.getPermission())));
         return build(BizCode.PERMISSION_DENIED, "Missing permission: " + ex.getPermission());
+    }
+
+    /**
+     * A unique index or foreign key rejected the write after the service checks passed, i.e. a
+     * concurrent request won the race. The database is right and the caller can retry, so this is
+     * a 409 rather than the 500 the fallback would produce.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Result<Void>> handleIntegrityViolation(DataIntegrityViolationException ex) {
+        log.warn("database constraint rejected the write: {}", ex.getMostSpecificCause().getMessage());
+        return build(BizCode.CONSTRAINT_VIOLATION, BizCode.CONSTRAINT_VIOLATION.message());
     }
 
     // ---------------------------------------------------------------

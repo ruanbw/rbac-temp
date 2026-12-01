@@ -105,6 +105,8 @@ public enum BizCode {
     // --- 5000s: conflicts -----------------------------------------------------
     USERNAME_TAKEN(HttpStatus.CONFLICT, "USERNAME_TAKEN", "Username already exists", null),
     ROLE_CODE_TAKEN(HttpStatus.CONFLICT, "ROLE_CODE_TAKEN", "Role code already exists", null),
+    CONSTRAINT_VIOLATION(HttpStatus.CONFLICT, "CONSTRAINT_VIOLATION",
+            "The request conflicts with the current state of the resource", null),
 
     // --- 9000s: system --------------------------------------------------------
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Internal server error", null);

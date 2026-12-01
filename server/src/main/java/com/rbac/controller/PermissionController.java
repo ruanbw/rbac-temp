@@ -78,7 +78,7 @@ public class PermissionController {
         return Result.ok(permissionService.create(request));
     }
 
-    @Operation(summary = "更新权限节点", description = "全量更新；内置节点不可修改。")
+    @Operation(summary = "更新权限节点", description = "全量更新；内置节点只允许修改标题、图标、排序、可见性、状态、缓存与重定向。")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "更新后的节点"),
             @ApiResponse(responseCode = "400", description = "层级不合法"),

@@ -27,7 +27,8 @@ public interface SysRolePermissionMapper {
 
     /**
      * The union of the permission codes granted by the user's active roles. Deduplicated
-     * because two roles may carry the same permission.
+     * because two roles may carry the same permission. Disabled nodes are excluded here so
+     * that what the interceptor enforces matches what {@code /api/auth/codes} returns.
      */
     @Select("""
             SELECT DISTINCT p.code
@@ -39,6 +40,7 @@ public interface SysRolePermissionMapper {
             WHERE ur.user_id = #{userId}
               AND r.deleted = 0 AND r.status = 'ENABLED'
               AND u.deleted = 0 AND u.status = 'ENABLED'
+              AND p.status = 'ENABLED'
             ORDER BY p.code
             """)
     List<String> selectActivePermissionCodes(@Param("userId") Long userId);
@@ -73,6 +75,15 @@ public interface SysRolePermissionMapper {
             </script>
             """)
     List<RolePermissionCode> selectCodesByRoleIds(@Param("roleIds") Collection<Long> roleIds);
+
+    /** Role ids that carry the permission, read before a delete to record who loses it. */
+    @Select("""
+            SELECT role_id
+            FROM sys_role_permission
+            WHERE permission_id = #{permissionId}
+            ORDER BY role_id
+            """)
+    List<Long> selectRoleIdsByPermissionId(@Param("permissionId") Long permissionId);
 
     @Insert("""
             INSERT INTO sys_role_permission (role_id, permission_id)

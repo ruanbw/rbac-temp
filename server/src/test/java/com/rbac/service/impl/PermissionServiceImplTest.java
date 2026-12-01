@@ -1,5 +1,6 @@
 package com.rbac.service.impl;
 
+import com.rbac.common.audit.AuditTrail;
 import com.rbac.common.error.BizCode;
 import com.rbac.common.exception.BizException;
 import com.rbac.entity.rbac.PermissionStatus;
@@ -9,6 +10,7 @@ import com.rbac.entity.rbac.dto.PermissionRequest;
 import com.rbac.entity.rbac.vo.PermissionVO;
 import com.rbac.entity.rbac.vo.RouteVO;
 import com.rbac.mapper.SysPermissionMapper;
+import com.rbac.mapper.SysRolePermissionMapper;
 import com.rbac.service.RbacAuthorities;
 import com.rbac.support.TestDoubles;
 import org.junit.jupiter.api.Test;
@@ -34,9 +36,10 @@ class PermissionServiceImplTest {
     private static final Long USER_ID = 7L;
 
     private final SysPermissionMapper mapper = mock(SysPermissionMapper.class);
+    private final SysRolePermissionMapper rolePermissionMapper = mock(SysRolePermissionMapper.class);
     private final RbacAuthorities authorities = mock(RbacAuthorities.class);
     private final PermissionServiceImpl service =
-            new PermissionServiceImpl(mapper, authorities, TestDoubles.clock());
+            new PermissionServiceImpl(mapper, rolePermissionMapper, authorities, TestDoubles.clock());
 
     @Test
     void treeNestsChildrenUnderTheirParent() {
@@ -241,6 +244,19 @@ class PermissionServiceImplTest {
         service.delete(9L);
 
         verify(mapper).deleteById(9L);
+    }
+
+    @Test
+    void deleteRecordsTheRolesThatLoseTheNode() {
+        // The delete cascades through sys_role_permission; after it those rows are gone, so the
+        // roles have to be read first or the audit entry cannot name who was affected.
+        when(mapper.selectById(9L)).thenReturn(button(9L, 2L, "UserCreate", "system:user:create"));
+        when(mapper.selectCount(any())).thenReturn(0L);
+        when(rolePermissionMapper.selectRoleIdsByPermissionId(9L)).thenReturn(List.of(3L, 4L));
+
+        service.delete(9L);
+
+        assertThat(AuditTrail.drain()).containsEntry("roles", "none->3,4");
     }
 
     // --- fixtures --------------------------------------------------------------

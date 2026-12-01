@@ -257,19 +257,25 @@ CREATE TABLE IF NOT EXISTS sys_audit_log (
 -- Application account (idempotent; run this file as the schema owner)
 -- ---------------------------------------------------------------------------
 -- The application connects with this DML-only account, not the schema owner.
--- The development password below matches the defaults in application-dev/test.yml.
--- Change it in production and inject the real value through DB_PASSWORD.
-CREATE USER IF NOT EXISTS 'rbac_app'@'%' IDENTIFIED BY 'apppass';
+-- The development password below matches the defaults in application-dev/test.yml; it is a
+-- loopback-only account, but any shared or production database must inject its own secret.
+--
+-- Two loopback hosts, because MySQL matches the account host literally: a TCP connection from
+-- 127.0.0.1 matches '127.0.0.1' when skip_name_resolve is on and 'localhost' when it is off.
+-- '%' would expose the account to the network and is never needed by this project.
+CREATE USER IF NOT EXISTS 'rbac_app'@'localhost' IDENTIFIED BY 'apppass';
+CREATE USER IF NOT EXISTS 'rbac_app'@'127.0.0.1' IDENTIFIED BY 'apppass';
 
 -- Grant per table instead of ON rbac.*. A database-wide grant cannot be narrowed
 -- for one table (partial revokes only go from global to database level, not database to table),
 -- and the audit table must stay append-only. A table added later therefore needs this file
 -- re-run, which is the documented workflow anyway.
-REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON rbac.* FROM 'rbac_app'@'%';
+REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON rbac.* FROM 'rbac_app'@'localhost';
+REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON rbac.* FROM 'rbac_app'@'127.0.0.1';
 
 DROP PROCEDURE IF EXISTS grant_app_dml;
 DELIMITER $$
-CREATE PROCEDURE grant_app_dml()
+CREATE PROCEDURE grant_app_dml(IN app_host VARCHAR(32))
 BEGIN
     DECLARE done INT DEFAULT 0;
     DECLARE t VARCHAR(64);
@@ -285,7 +291,7 @@ BEGIN
             LEAVE read_loop;
         END IF;
         SET @sql = CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON `rbac`.`', t,
-                          '` TO ''rbac_app''@''%''');
+                          '` TO ''rbac_app''@''', app_host, '''');
         PREPARE st FROM @sql;
         EXECUTE st;
         DEALLOCATE PREPARE st;
@@ -293,12 +299,14 @@ BEGIN
     CLOSE cur;
 END$$
 DELIMITER ;
-CALL grant_app_dml();
+CALL grant_app_dml('localhost');
+CALL grant_app_dml('127.0.0.1');
 DROP PROCEDURE grant_app_dml;
 
 -- Audit rows are evidence: the application may write them but must not rewrite or remove them.
 -- Retention is an operator job, not an application one: see the commented sweep below.
-GRANT SELECT, INSERT ON rbac.sys_audit_log TO 'rbac_app'@'%';
+GRANT SELECT, INSERT ON rbac.sys_audit_log TO 'rbac_app'@'localhost';
+GRANT SELECT, INSERT ON rbac.sys_audit_log TO 'rbac_app'@'127.0.0.1';
 
 -- ---------------------------------------------------------------------------
 -- Nightly audit retention sweep — operator job, NOT executed by this file

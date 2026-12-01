@@ -17,6 +17,7 @@ const isEdit = ref(false);
 const currentRow = ref<null | SystemRoleApi.Role>(null);
 
 function buildSchema(edit: boolean): VbenFormSchema[] {
+  const builtIn = !!currentRow.value?.builtIn;
   const schema: VbenFormSchema[] = [
     {
       component: 'Input',
@@ -44,7 +45,7 @@ function buildSchema(edit: boolean): VbenFormSchema[] {
       rules: z
         .string()
         .min(1, { message: '请输入角色名称' })
-        .max(50, { message: '角色名称最多 50 个字符' }),
+        .max(64, { message: '角色名称最多 64 个字符' }),
     },
     {
       component: 'Textarea',
@@ -62,6 +63,7 @@ function buildSchema(edit: boolean): VbenFormSchema[] {
     schema.push({
       component: 'RadioGroup',
       componentProps: {
+        disabled: builtIn,
         optionType: 'button',
         options: [
           { label: '启用', value: 'ENABLED' },
