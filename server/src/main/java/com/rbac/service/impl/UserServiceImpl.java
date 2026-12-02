@@ -142,12 +142,14 @@ public class UserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impleme
         if (user == null || user.getStatus() != UserStatus.ENABLED) {
             throw new BizException(BizCode.SESSION_INVALID);
         }
-        SysUser withRoles = withRoleCodes(user);
-        List<String> roles = withRoles.getRoleCodes() == null ? List.of() : withRoles.getRoleCodes();
-        String realName = StringUtils.hasText(withRoles.getNickname())
-                ? withRoles.getNickname()
-                : withRoles.getUsername();
-        return new UserInfoVO(withRoles.getId(), withRoles.getUsername(), realName, null, roles,
+        // Active roles only: a role that is disabled grants nothing, and vben uses this list for
+        // its role based checks, so it must agree with what the interceptor enforces.
+        List<String> roles = rbacAuthorities.roleCodes(id);
+        roles = roles == null ? List.of() : roles;
+        String realName = StringUtils.hasText(user.getNickname())
+                ? user.getNickname()
+                : user.getUsername();
+        return new UserInfoVO(user.getId(), user.getUsername(), realName, null, roles,
                 permissionService.homePathFor(id));
     }
 
@@ -299,13 +301,15 @@ public class UserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impleme
         // Only a field the request actually carried can have changed. Recording a null request
         // value would claim the column was cleared, which is the opposite of "not sent".
         if (request.nickname() != null) {
-            AuditTrail.change("nickname", user.getNickname(), request.nickname());
+            AuditTrail.change("nickname", user.getNickname(), userConverter.trim(request.nickname()));
         }
         if (request.status() != null) {
             AuditTrail.change("status", user.getStatus(), request.status());
         }
         if (request.roleCodes() != null) {
-            AuditTrail.change("roles", assignedRoles, request.roleCodes());
+            // Sorted, so submitting the same set in another order is not recorded as a change.
+            AuditTrail.change("roles", assignedRoles,
+                    request.roleCodes().stream().distinct().sorted().toList());
         }
 
         userConverter.applyUpdate(request, user, OffsetDateTime.now(clock));
@@ -339,7 +343,8 @@ public class UserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impleme
 
     @Override
     @Transactional
-    @Audited(action = "user.batch-delete", targetType = "user", targetIdParam = "ids")
+    @Audited(action = "user.batch-delete", targetType = "user", targetIdParam = "ids",
+            recordChanges = true)
     public void batchDelete(List<Long> ids) {
         batchDeleteInternal(ids);
     }
@@ -372,6 +377,13 @@ public class UserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impleme
         UserGuards.checkDelete(deletingSelf, deletingAdmins, this::countActiveAdmins);
 
         removeByIds(distinct);
+        // The ids are also the target, but a batch of up to 100 of them can overflow
+        // target_id (VARCHAR(128)) and would be truncated there. Recording the list in the detail
+        // keeps the evidence complete. delete(Long id) has recordChanges = false, so the audit
+        // aspect drains this entry without changing user.delete's detail.
+        AuditTrail.change("ids", "active", distinct.stream()
+                .map(String::valueOf)
+                .collect(Collectors.joining(",")));
         distinct.forEach(userRoleMapper::deleteByUserId);
         distinct.forEach(sessionRevoker::revokeAll);
     }

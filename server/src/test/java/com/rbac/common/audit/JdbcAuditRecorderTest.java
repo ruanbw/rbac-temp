@@ -70,6 +70,18 @@ class JdbcAuditRecorderTest {
     }
 
     @Test
+    void truncatesATargetIdThatWouldNotFitTheColumn() {
+        // A batch delete sends the whole id list as the target; the column is VARCHAR(128), and a
+        // rejected insert would lose the row. Truncating keeps the record (and says so).
+        String huge = "x".repeat(200);
+        recorder.record(AuditEvent.success("user.batch-delete", "7", "user", huge, Map.of(),
+                "req-1", TestDoubles.NOW_OFFSET));
+
+        String stored = String.valueOf(boundValues()[4]);
+        assertThat(stored).hasSize(128).endsWith("...");
+    }
+
+    @Test
     void doesNotPropagateAFailingSink() {
         when(jdbc.update(anyString(), any(Object[].class)))
                 .thenThrow(new DataAccessResourceFailureException("database is down"));

@@ -16,6 +16,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -89,6 +91,33 @@ class LoginThrottleTest {
         assertThat(started.getAllValues()).isEqualTo(incremented.getAllValues());
         assertThat(started.getAllValues().get(0)).startsWith("rbac:login:fail:account:");
         assertThat(started.getAllValues().get(1)).isEqualTo("rbac:login:fail:client:10.0.0.1");
+    }
+
+    @Test
+    void restoresTheTtlWhenTheKeyExpiredBetweenSetAndIncrement() {
+        // setIfAbsent found a key (so it set no TTL), but increment created a fresh one at 1:
+        // the key expired in that gap and without an EXPIRE it would never expire again.
+        when(values.setIfAbsent(anyString(), eq("0"), eq(Duration.ofMinutes(5)))).thenReturn(false);
+        when(values.increment(anyString())).thenReturn(1L);
+
+        throttle.onFailure("alice", "10.0.0.1");
+
+        ArgumentCaptor<String> expired = ArgumentCaptor.forClass(String.class);
+        verify(redis, times(2)).expire(expired.capture(), eq(Duration.ofMinutes(5)));
+        ArgumentCaptor<String> started = ArgumentCaptor.forClass(String.class);
+        verify(values, times(2)).setIfAbsent(started.capture(), eq("0"), eq(Duration.ofMinutes(5)));
+        assertThat(expired.getAllValues()).isEqualTo(started.getAllValues());
+    }
+
+    @Test
+    void leavesTheTtlSetBySetIfAbsentAlone() {
+        when(values.setIfAbsent(anyString(), eq("0"), eq(Duration.ofMinutes(5)))).thenReturn(true);
+        when(values.increment(anyString())).thenReturn(1L);
+
+        throttle.onFailure("alice", "10.0.0.1");
+
+        // The key was created carrying its window; a second EXPIRE would only reset it.
+        verify(redis, never()).expire(anyString(), any(Duration.class));
     }
 
     @Test

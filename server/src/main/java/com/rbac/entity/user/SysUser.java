@@ -28,7 +28,7 @@ public class SysUser {
     @Schema(description = "昵称", example = "爱丽丝")
     private String nickname;
 
-    @Schema(description = "角色编码列表（含已禁用角色，用于展示）；实际生效权限见 /api/auth/permissions",
+    @Schema(description = "角色编码列表（含已禁用角色，用于展示）；实际生效权限见 /api/auth/codes",
             example = "[\"USER\"]")
     @TableField(exist = false)
     private List<String> roleCodes;

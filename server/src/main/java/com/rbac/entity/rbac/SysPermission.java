@@ -68,7 +68,7 @@ public class SysPermission {
     @Schema(description = "页面是否被 keep-alive 缓存", example = "false")
     private Boolean keepAlive;
 
-    @Schema(description = "内置节点不可修改、不可删除", example = "true")
+    @Schema(description = "是否内置节点；内置节点不可删除且结构字段不可修改", example = "true")
     private Boolean builtIn;
 
     @Schema(description = "创建时间", example = "2026-01-01T12:00:00+08:00")

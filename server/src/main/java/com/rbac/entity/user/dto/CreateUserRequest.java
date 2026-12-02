@@ -37,4 +37,15 @@ public record CreateUserRequest(
         @Schema(description = "状态，默认 ENABLED", example = "ENABLED")
         UserStatus status
 ) {
+
+    /**
+     * Never render the credential. Spring MVC echoes the bound request body at DEBUG level
+     * ({@code RequestResponseBodyMethodProcessor}), and the generated record {@code toString}
+     * would put the plain password into the log file.
+     */
+    @Override
+    public String toString() {
+        return "CreateUserRequest[username=" + username + ", password=<redacted>, nickname="
+                + nickname + ", roleCodes=" + roleCodes + ", status=" + status + "]";
+    }
 }

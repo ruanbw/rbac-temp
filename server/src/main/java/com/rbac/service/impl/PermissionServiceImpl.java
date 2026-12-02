@@ -86,7 +86,7 @@ public class PermissionServiceImpl implements PermissionService {
 
     @Override
     @Transactional
-    @Audited(action = "permission.update", targetType = "permission")
+    @Audited(action = "permission.update", targetType = "permission", recordChanges = true)
     public PermissionVO update(Long id, PermissionRequest request) {
         SysPermission existing = require(id);
         boolean builtIn = Boolean.TRUE.equals(existing.getBuiltIn());
@@ -105,11 +105,15 @@ public class PermissionServiceImpl implements PermissionService {
         if (request.type() != PermissionType.BUTTON) {
             requireUniquePath(request.path(), id);
         }
+        // Captured before the write: apply() normalizes the request in place, so the "before"
+        // values are only comparable as a copy.
+        Snapshot before = Snapshot.of(existing);
         if (builtIn) {
             applyPresentation(existing, request);
         } else {
             apply(existing, request);
         }
+        before.recordAgainst(existing);
         existing.setUpdatedAt(OffsetDateTime.now(clock));
         writeAll(existing);
         return get(id);
@@ -254,11 +258,33 @@ public class PermissionServiceImpl implements PermissionService {
                 .orderByAsc(SysPermission::getId));
     }
 
+    /**
+     * The enabled nodes that are still effectively active: a node inherits the status of its
+     * ancestors. Disabling a menu therefore also revokes its buttons, and disabling a catalog
+     * revokes everything below it — the interceptor must not accept a code the UI can no longer
+     * reach. The source order (sort, id) is preserved.
+     */
     private List<SysPermission> enabledNodes() {
-        return permissionMapper.selectList(Wrappers.<SysPermission>lambdaQuery()
+        List<SysPermission> enabled = permissionMapper.selectList(Wrappers.<SysPermission>lambdaQuery()
                 .eq(SysPermission::getStatus, PermissionStatus.ENABLED)
                 .orderByAsc(SysPermission::getSort)
                 .orderByAsc(SysPermission::getId));
+        Set<Long> liveCatalogs = enabled.stream()
+                .filter(node -> node.getType() == PermissionType.CATALOG && node.getParentId() == null)
+                .map(SysPermission::getId)
+                .collect(Collectors.toSet());
+        Set<Long> liveMenus = enabled.stream()
+                .filter(node -> node.getType() == PermissionType.MENU
+                        && liveCatalogs.contains(node.getParentId()))
+                .map(SysPermission::getId)
+                .collect(Collectors.toSet());
+        return enabled.stream()
+                .filter(node -> switch (node.getType()) {
+                    case CATALOG -> node.getParentId() == null;
+                    case MENU -> liveCatalogs.contains(node.getParentId());
+                    case BUTTON -> liveMenus.contains(node.getParentId());
+                })
+                .toList();
     }
 
     private List<String> enabledCodes() {
@@ -284,21 +310,58 @@ public class PermissionServiceImpl implements PermissionService {
 
     // --- writes ----------------------------------------------------------------
 
+    /**
+     * The fields an update may change, captured before the write so the audit entry can name what
+     * actually moved. A button carries no route of its own and is never hidden or cached, and a
+     * catalog is not a page; both halves of the write path ({@link #apply} for custom nodes,
+     * {@link #applyPresentation} for built-in ones) normalize to the same shape.
+     */
+    private record Snapshot(Long parentId, PermissionType type, String name, String path,
+                            String component, String redirect, String code, String title,
+                            String icon, Integer sort, PermissionStatus status, Boolean visible,
+                            Boolean keepAlive) {
+
+        static Snapshot of(SysPermission node) {
+            return new Snapshot(node.getParentId(), node.getType(), node.getName(), node.getPath(),
+                    node.getComponent(), node.getRedirect(), node.getCode(), node.getTitle(),
+                    node.getIcon(), node.getSort(), node.getStatus(), node.getVisible(),
+                    node.getKeepAlive());
+        }
+
+        /** {@code AuditTrail.change} skips a field whose value did not change. */
+        void recordAgainst(SysPermission node) {
+            AuditTrail.change("parentId", parentId, node.getParentId());
+            AuditTrail.change("type", type, node.getType());
+            AuditTrail.change("name", name, node.getName());
+            AuditTrail.change("path", path, node.getPath());
+            AuditTrail.change("component", component, node.getComponent());
+            AuditTrail.change("redirect", redirect, node.getRedirect());
+            AuditTrail.change("code", code, node.getCode());
+            AuditTrail.change("title", title, node.getTitle());
+            AuditTrail.change("icon", icon, node.getIcon());
+            AuditTrail.change("sort", sort, node.getSort());
+            AuditTrail.change("status", status, node.getStatus());
+            AuditTrail.change("visible", visible, node.getVisible());
+            AuditTrail.change("keepAlive", keepAlive, node.getKeepAlive());
+        }
+    }
+
     private void apply(SysPermission entity, PermissionRequest request) {
         PermissionType type = request.type();
+        boolean button = type == PermissionType.BUTTON;
         entity.setParentId(request.parentId());
         entity.setType(type);
         entity.setName(request.name().trim());
-        entity.setPath(type == PermissionType.BUTTON ? null : trimToNull(request.path()));
+        entity.setPath(button ? null : trimToNull(request.path()));
         entity.setComponent(type == PermissionType.MENU ? trimToNull(request.component()) : null);
-        entity.setRedirect(type == PermissionType.BUTTON ? null : trimToNull(request.redirect()));
+        entity.setRedirect(button ? null : trimToNull(request.redirect()));
         entity.setCode(trimToNull(request.code()));
         entity.setTitle(request.title().trim());
-        entity.setIcon(trimToNull(request.icon()));
+        entity.setIcon(button ? null : trimToNull(request.icon()));
         entity.setSort(request.sort() == null ? 0 : request.sort());
         entity.setStatus(request.status() == null ? PermissionStatus.ENABLED : request.status());
-        entity.setVisible(request.visible() == null || request.visible());
-        entity.setKeepAlive(Boolean.TRUE.equals(request.keepAlive()));
+        entity.setVisible(button || !Boolean.FALSE.equals(request.visible()));
+        entity.setKeepAlive(type == PermissionType.MENU && Boolean.TRUE.equals(request.keepAlive()));
     }
 
     /** The fields a built-in node must keep: everything that decides what the node *is*. */
@@ -317,13 +380,17 @@ public class PermissionServiceImpl implements PermissionService {
 
     /** Built-in nodes are seeded by SQL, but an operator may still relabel or reorder them. */
     private void applyPresentation(SysPermission entity, PermissionRequest request) {
-        entity.setRedirect(trimToNull(request.redirect()));
+        // A built-in node keeps its type (structureChanged guarantees request.type() matches), but
+        // the presentation fields are normalized exactly like the custom-node path.
+        PermissionType type = entity.getType();
+        boolean button = type == PermissionType.BUTTON;
+        entity.setRedirect(button ? null : trimToNull(request.redirect()));
         entity.setTitle(request.title().trim());
-        entity.setIcon(trimToNull(request.icon()));
+        entity.setIcon(button ? null : trimToNull(request.icon()));
         entity.setSort(request.sort() == null ? 0 : request.sort());
         entity.setStatus(request.status() == null ? PermissionStatus.ENABLED : request.status());
-        entity.setVisible(request.visible() == null || request.visible());
-        entity.setKeepAlive(Boolean.TRUE.equals(request.keepAlive()));
+        entity.setVisible(button || !Boolean.FALSE.equals(request.visible()));
+        entity.setKeepAlive(type == PermissionType.MENU && Boolean.TRUE.equals(request.keepAlive()));
     }
 
     /**

@@ -39,6 +39,12 @@ public class JdbcAuditRecorder implements AuditRecorder {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """;
 
+    /** The declared lengths of the bounded columns in {@code sql/init.sql}. */
+    private static final int ACTOR_ID_MAX = 64;
+    private static final int TARGET_TYPE_MAX = 32;
+    private static final int TARGET_ID_MAX = 128;
+    private static final int REQUEST_ID_MAX = 128;
+
     private final JdbcTemplate jdbc;
 
     public JdbcAuditRecorder(JdbcTemplate jdbc) {
@@ -53,11 +59,11 @@ public class JdbcAuditRecorder implements AuditRecorder {
                     event.outcome().name(),
                     // Read from the session, so it is an id or absent — never a blank string that
                     // would later look like a real (empty) actor.
-                    blankToNull(event.actorId()),
-                    blankToNull(event.targetType()),
-                    blankToNull(event.targetId()),
+                    truncate(blankToNull(event.actorId()), ACTOR_ID_MAX),
+                    truncate(blankToNull(event.targetType()), TARGET_TYPE_MAX),
+                    truncate(blankToNull(event.targetId()), TARGET_ID_MAX),
                     format(event.detail()),
-                    blankToNull(event.requestId()),
+                    truncate(blankToNull(event.requestId()), REQUEST_ID_MAX),
                     event.occurredAt());
         } catch (RuntimeException ex) {
             log.warn("audit record {}.{} could not be stored: {}", event.action(),
@@ -80,5 +86,17 @@ public class JdbcAuditRecorder implements AuditRecorder {
 
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value;
+    }
+
+    /**
+     * Fits a value into its column. A batch of ids (or a caller-supplied header) can be longer
+     * than the column, and MySQL in strict mode rejects the whole insert rather than clipping it —
+     * the row would be lost silently, which is the one failure an audit sink must not have.
+     */
+    private static String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength - 3) + "...";
     }
 }

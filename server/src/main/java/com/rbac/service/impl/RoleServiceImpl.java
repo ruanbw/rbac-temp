@@ -186,12 +186,13 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
         String description = request.description() == null ? null : request.description().trim();
 
         // A null field means "not sent", not "set to null"; recording it would turn every partial
-        // update into an audit record claiming the other columns were cleared.
+        // update into an audit record claiming the other columns were cleared. The trimmed values
+        // are recorded, not the raw request, so trailing whitespace is not a change.
         if (request.name() != null) {
-            AuditTrail.change("name", role.getName(), request.name());
+            AuditTrail.change("name", role.getName(), name);
         }
         if (request.description() != null) {
-            AuditTrail.change("description", role.getDescription(), request.description());
+            AuditTrail.change("description", role.getDescription(), description);
         }
         if (request.status() != null) {
             AuditTrail.change("status", role.getStatus(), request.status());
@@ -242,11 +243,15 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
         RoleGuards.checkPermissionsEditable(role);
 
         List<String> callerPermissions = currentUser.permissionCodes();
+        // Read once: the same set is the delegation ceiling and the "before" side of the audit
+        // entry, and a second query could see a change committed in between.
+        List<String> currentCodes = rolePermissionMapper.selectPermissionCodes(id);
         PrivilegeGuards.checkCanModifyRole(
                 callerPermissions.contains(PermissionCodes.ALL_WILDCARD), callerPermissions,
-                rolePermissionMapper.selectPermissionCodes(id));
+                currentCodes);
 
-        List<String> codes = request.codes().stream().distinct().toList();
+        // Sorted, so resubmitting the same set in another order is not recorded as a change.
+        List<String> codes = request.codes().stream().distinct().sorted().toList();
         List<SysPermission> permissions = codes.isEmpty()
                 ? List.of()
                 : permissionMapper.selectList(Wrappers.<SysPermission>lambdaQuery()
@@ -264,8 +269,7 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
         PrivilegeGuards.checkCanGrantPermissions(
                 callerPermissions.contains(PermissionCodes.ALL_WILDCARD), callerPermissions, codes);
 
-        AuditTrail.change("permissions",
-                rolePermissionMapper.selectPermissionCodes(id), codes);
+        AuditTrail.change("permissions", currentCodes, codes);
 
         rolePermissionMapper.deleteByRoleId(id);
         permissions.forEach(permission -> rolePermissionMapper.insert(id, permission.getId()));

@@ -37,6 +37,7 @@ interface PermissionFormValues {
 interface ParentOption {
   children?: ParentOption[];
   id: number;
+  selectable?: boolean;
   title: string;
   type: SystemPermissionApi.PermissionType;
 }
@@ -70,24 +71,33 @@ function buildParentOptions(
 }
 
 /**
- * 层级约束：MENU 的父节点必须是 CATALOG，BUTTON 的父节点必须是 MENU
+ * 层级约束：MENU 的父节点必须是 CATALOG，BUTTON 的父节点必须是 MENU。
+ *
+ * 顶层节点全是 CATALOG，BUTTON 的候选父节点藏在其 MENU 子节点里，因此必须向下
+ * 展开一层；直接按类型过滤顶层节点只会得到空列表。
  */
 function filterParentOptions(
   nodes: ParentOption[],
   childType: SystemPermissionApi.PermissionType,
 ): ParentOption[] {
-  const allowed = childType === 'MENU' ? 'CATALOG' : 'MENU';
-  const result: ParentOption[] = [];
-  for (const node of nodes) {
-    if (node.type !== allowed) {
-      continue;
-    }
-    const children = node.children
-      ? filterParentOptions(node.children, childType)
-      : undefined;
-    result.push({ ...node, children });
+  if (childType === 'MENU') {
+    return nodes
+      .filter((node) => node.type === 'CATALOG')
+      .map((node) => ({ ...node, children: undefined }));
   }
-  return result;
+  if (childType === 'BUTTON') {
+    return nodes
+      .filter((node) => node.type === 'CATALOG')
+      .map((node) => ({
+        ...node,
+        children: (node.children ?? [])
+          .filter((child) => child.type === 'MENU')
+          .map((child) => ({ ...child, children: undefined })),
+        selectable: false,
+      }))
+      .filter((node) => (node.children?.length ?? 0) > 0);
+  }
+  return [];
 }
 
 /**
@@ -114,6 +124,8 @@ function parentTypeOf(id: number | string | undefined) {
 
 function buildSchema(): VbenFormSchema[] {
   const builtIn = !!currentRow.value?.builtIn;
+  // 有子节点的节点不允许改类型，否则会把子树挂到不合法的层级下
+  const hasChildren = (currentRow.value?.children?.length ?? 0) > 0;
 
   return [
     {
@@ -121,7 +133,8 @@ function buildSchema(): VbenFormSchema[] {
       componentProps: (values) => ({
         allowClear: true,
         disabled: builtIn,
-        placeholder: '不选则作为根节点',
+        placeholder:
+          values.type === 'MENU' ? '请选择上级目录' : '请选择上级菜单',
         treeData: filterParentOptions(
           parentOptions.value,
           (values.type as SystemPermissionApi.PermissionType | undefined) ??
@@ -134,7 +147,10 @@ function buildSchema(): VbenFormSchema[] {
         if: (values) => values.type !== 'CATALOG',
         rules: (values) =>
           z
-            .number({ required_error: '请选择父节点' })
+            .number({
+              invalid_type_error: '请选择父节点',
+              required_error: '请选择父节点',
+            })
             .refine(
               (id) =>
                 parentTypeOf(id) ===
@@ -149,7 +165,7 @@ function buildSchema(): VbenFormSchema[] {
     {
       component: 'RadioGroup',
       componentProps: {
-        disabled: builtIn,
+        disabled: builtIn || hasChildren,
         optionType: 'button',
         options: [
           { label: '目录', value: 'CATALOG' },
@@ -171,8 +187,8 @@ function buildSchema(): VbenFormSchema[] {
       label: '标题',
       rules: z
         .string()
-        .min(1, { message: '请输入标题' })
-        .max(64, { message: '标题最多 64 个字符' }),
+        .max(64, { message: '标题最多 64 个字符' })
+        .refine((v) => v.trim().length > 0, { message: '请输入标题' }),
     },
     {
       component: 'Input',

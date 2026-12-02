@@ -4,6 +4,7 @@ import type { SystemUserApi } from '#/api';
 
 import { Page, useVbenModal } from '@vben/common-ui';
 import { Plus } from '@vben/icons';
+import { useUserStore } from '@vben/stores';
 import { formatDateTime } from '@vben/utils';
 
 import { Button, message, Modal, Tag } from 'ant-design-vue';
@@ -13,6 +14,16 @@ import { deleteUserApi, getUserListApi } from '#/api';
 
 import UserForm from './modules/form.vue';
 import ResetPassword from './modules/reset-password.vue';
+
+const userStore = useUserStore();
+
+/** 后端会拦自删，但前端先禁用避免白操作 */
+function isSelf(row: SystemUserApi.User) {
+  return (
+    userStore.userInfo?.userId !== undefined &&
+    String(row.id) === String(userStore.userInfo.userId)
+  );
+}
 
 const [UserFormModal, userFormModalApi] = useVbenModal({
   connectedComponent: UserForm,
@@ -199,7 +210,7 @@ async function onDelete(row: SystemUserApi.User) {
         </Button>
         <Button
           v-access:code="'system:user:delete'"
-          :disabled="!row.manageable"
+          :disabled="!row.manageable || isSelf(row)"
           danger
           size="small"
           type="link"

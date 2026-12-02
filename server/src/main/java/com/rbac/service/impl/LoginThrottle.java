@@ -81,13 +81,20 @@ final class LoginThrottle {
     /**
      * Starts the window and the counter in one command sequence.
      * <p>
-     * {@code setIfAbsent} carries the TTL, so a counter can never be created without one — with
-     * {@code INCR} followed by a conditional {@code EXPIRE}, a connection lost between the two
+     * {@code setIfAbsent} carries the TTL, so a counter is normally created with its window — with
+     * {@code INCR} followed by an unconditional {@code EXPIRE}, a connection lost between the two
      * would leave a key that never expires, i.e. a permanent lockout.
+     * <p>
+     * The key can still expire between {@code setIfAbsent} and {@code increment} (the window ends
+     * in exactly that gap, or Redis evicts it). {@code increment} then recreates the key at 1 with
+     * no TTL, so the TTL is restored when the increment that recreated it is observed.
      */
     private void increment(String key) {
-        redis.opsForValue().setIfAbsent(key, "0", policy.window());
-        redis.opsForValue().increment(key);
+        Boolean created = redis.opsForValue().setIfAbsent(key, "0", policy.window());
+        Long count = redis.opsForValue().increment(key);
+        if (!Boolean.TRUE.equals(created) && Long.valueOf(1L).equals(count)) {
+            redis.expire(key, policy.window());
+        }
     }
 
     private static long parseCount(String value) {

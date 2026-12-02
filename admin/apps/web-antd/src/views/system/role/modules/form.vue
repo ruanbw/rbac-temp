@@ -44,8 +44,8 @@ function buildSchema(edit: boolean): VbenFormSchema[] {
       label: '角色名称',
       rules: z
         .string()
-        .min(1, { message: '请输入角色名称' })
-        .max(64, { message: '角色名称最多 64 个字符' }),
+        .max(64, { message: '角色名称最多 64 个字符' })
+        .refine((v) => v.trim().length > 0, { message: '请输入角色名称' }),
     },
     {
       component: 'Textarea',

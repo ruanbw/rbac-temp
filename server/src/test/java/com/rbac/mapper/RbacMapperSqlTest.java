@@ -68,7 +68,13 @@ class RbacMapperSqlTest {
                 .contains("r.deleted = 0 AND r.status = 'ENABLED'")
                 // A disabled node must not be enforced: /auth/codes already hides it, so
                 // leaving it in here would let the API accept what the UI no longer offers.
-                .contains("p.status = 'ENABLED'");
+                .contains("p.status = 'ENABLED'")
+                // Same rule for the ancestors: disabling a menu or a catalog has to revoke
+                // everything below it, in the interceptor as well as in /auth/codes.
+                .contains("LEFT JOIN sys_permission parent ON parent.id = p.parent_id")
+                .contains("LEFT JOIN sys_permission grandparent ON grandparent.id = parent.parent_id")
+                .contains("parent.id IS NULL OR parent.status = 'ENABLED'")
+                .contains("grandparent.id IS NULL OR grandparent.status = 'ENABLED'");
     }
 
     @Test

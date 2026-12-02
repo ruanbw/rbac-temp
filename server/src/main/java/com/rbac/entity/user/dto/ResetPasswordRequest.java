@@ -11,4 +11,14 @@ public record ResetPasswordRequest(
         @Size(min = 8, max = 64, message = "Password must be between 8 and 64 characters")
         String newPassword
 ) {
+
+    /**
+     * Never render the credential. Spring MVC echoes the bound request body at DEBUG level
+     * ({@code RequestResponseBodyMethodProcessor}), and the generated record {@code toString}
+     * would put the plain password into the log file.
+     */
+    @Override
+    public String toString() {
+        return "ResetPasswordRequest[newPassword=<redacted>]";
+    }
 }

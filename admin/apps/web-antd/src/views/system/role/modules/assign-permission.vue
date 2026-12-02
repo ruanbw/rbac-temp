@@ -4,6 +4,7 @@ import type { SystemPermissionApi, SystemRoleApi } from '#/api';
 import { computed, ref } from 'vue';
 
 import { useVbenModal } from '@vben/common-ui';
+import { useAccessStore, useUserStore } from '@vben/stores';
 
 import { message, Spin, Tree } from 'ant-design-vue';
 
@@ -16,11 +17,25 @@ import {
 interface TreeNode {
   children?: TreeNode[];
   code: null | string;
+  /** 委派管理员只能授予自己持有的权限码 */
+  disableCheckbox?: boolean;
   key: number;
   title: string;
+  type: SystemPermissionApi.PermissionType;
 }
 
 const emit = defineEmits<{ success: [] }>();
+
+const accessStore = useAccessStore();
+const userStore = useUserStore();
+
+function isAdmin() {
+  return userStore.userRoles.includes('ADMIN');
+}
+
+function heldCodeSet() {
+  return new Set(accessStore.accessCodes);
+}
 
 const currentRow = ref<null | SystemRoleApi.Role>(null);
 const roleName = ref('');
@@ -82,28 +97,47 @@ function selectedKeys(): number[] {
 }
 
 /**
- * 勾选节点 + 其所有祖先对应的权限码。
+ * 勾选节点对应的权限码。
+ *
  * Tree 为 check-strictly 模式，勾选父节点不会自动勾选子节点，因此「只给页面、不给按钮」
- * 这种最小权限组合可以被表达；反过来，勾选按钮时要把页面和目录的 code 一起补上，
- * 否则菜单树里不会出现该页面。
+ * 这种最小权限组合可以被表达；反过来，勾选按钮时要把所属菜单的 code 一起补上，否则
+ * 菜单树里不会出现该页面。
+ *
+ * 但绝不能把当前用户不持有的权限码顺手加进去：委派管理员因此会收到 403
+ * CANNOT_GRANT_EXCEEDING。目录同理不由前端注入 —— 后端 routesFor 会自动带出
+ * 「含已授权菜单」的目录。
  */
 function collectCodes() {
   const selected = new Set(selectedKeys());
   const codes = new Set<string>();
+  const admin = isAdmin();
+  const heldCodes = heldCodeSet();
 
-  function visit(nodes: TreeNode[], ancestors: string[]) {
+  function visit(
+    nodes: TreeNode[],
+    parentMenuCode?: null | string,
+  ) {
     for (const node of nodes) {
-      const nextAncestors = node.code ? [...ancestors, node.code] : ancestors;
-      if (selected.has(node.key)) {
-        nextAncestors.forEach((code) => codes.add(code));
+      if (selected.has(node.key) && node.code) {
+        codes.add(node.code);
+        if (
+          node.type === 'BUTTON' &&
+          parentMenuCode &&
+          (admin || heldCodes.has(parentMenuCode))
+        ) {
+          codes.add(parentMenuCode);
+        }
       }
       if (node.children?.length) {
-        visit(node.children, nextAncestors);
+        visit(
+          node.children,
+          node.type === 'MENU' ? node.code : parentMenuCode,
+        );
       }
     }
   }
 
-  visit(treeData.value, []);
+  visit(treeData.value);
   return [...codes];
 }
 
@@ -146,15 +180,23 @@ function buildTree(
   nodes: SystemPermissionApi.Permission[],
   map: Map<number, TreeNode>,
 ): TreeNode[] {
+  const admin = isAdmin();
+  const heldCodes = heldCodeSet();
   return nodes.map((node) => {
     const children = node.children?.length
       ? buildTree(node.children, map)
       : undefined;
+    const label = node.code ? `${node.title} (${node.code})` : node.title;
     const treeNode: TreeNode = {
       children,
       code: node.code,
+      // 委派管理员不能授予自己不持有的权限（后端同样会拦）
+      disableCheckbox: admin
+        ? undefined
+        : !node.code || !heldCodes.has(node.code),
       key: node.id,
-      title: node.code ? `${node.title} (${node.code})` : node.title,
+      title: node.status === 'DISABLED' ? `${label} [已禁用]` : label,
+      type: node.type,
     };
     map.set(node.id, treeNode);
     return treeNode;

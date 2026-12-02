@@ -29,6 +29,10 @@ public interface SysRolePermissionMapper {
      * The union of the permission codes granted by the user's active roles. Deduplicated
      * because two roles may carry the same permission. Disabled nodes are excluded here so
      * that what the interceptor enforces matches what {@code /api/auth/codes} returns.
+     * <p>
+     * A granted node is only as effective as its ancestors: disabling a menu hides its buttons,
+     * and disabling a catalog hides everything below it. The tree is three levels deep
+     * ({@code CATALOG -> MENU -> BUTTON}), so two self-joins cover every ancestor.
      */
     @Select("""
             SELECT DISTINCT p.code
@@ -37,10 +41,14 @@ public interface SysRolePermissionMapper {
             JOIN sys_user u ON u.id = ur.user_id
             JOIN sys_role_permission rp ON rp.role_id = r.id
             JOIN sys_permission p ON p.id = rp.permission_id
+            LEFT JOIN sys_permission parent ON parent.id = p.parent_id
+            LEFT JOIN sys_permission grandparent ON grandparent.id = parent.parent_id
             WHERE ur.user_id = #{userId}
               AND r.deleted = 0 AND r.status = 'ENABLED'
               AND u.deleted = 0 AND u.status = 'ENABLED'
               AND p.status = 'ENABLED'
+              AND (parent.id IS NULL OR parent.status = 'ENABLED')
+              AND (grandparent.id IS NULL OR grandparent.status = 'ENABLED')
             ORDER BY p.code
             """)
     List<String> selectActivePermissionCodes(@Param("userId") Long userId);

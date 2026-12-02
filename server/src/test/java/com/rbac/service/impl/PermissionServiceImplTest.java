@@ -259,6 +259,95 @@ class PermissionServiceImplTest {
         assertThat(AuditTrail.drain()).containsEntry("roles", "none->3,4");
     }
 
+    @Test
+    void aCatalogThatIsNoLongerEnabledRevokesItsMenusAndButtons() {
+        // The mapper only returns enabled rows, so a disabled catalog is simply absent while its
+        // menus (and their buttons) still point at its id. Nothing below it may stay effective.
+        when(mapper.selectList(any())).thenReturn(List.of(
+                menu(2L, 1L, "SystemUser", "/system/user", "system:user:read"),
+                button(3L, 2L, "UserCreate", "system:user:create"),
+                menu(4L, 1L, "SystemRole", "/system/role", "system:role:read")));
+        when(authorities.isAdmin(USER_ID)).thenReturn(true);
+
+        assertThat(service.codesFor(USER_ID)).isEmpty();
+
+        when(authorities.isAdmin(USER_ID)).thenReturn(false);
+        when(authorities.permissionCodes(USER_ID))
+                .thenReturn(List.of("system:user:read", "system:user:create", "system:role:read"));
+
+        assertThat(service.codesFor(USER_ID)).isEmpty();
+        assertThat(service.routesFor(USER_ID)).isEmpty();
+        assertThat(service.homePathFor(USER_ID)).isEqualTo("/");
+    }
+
+    @Test
+    void aMenuThatIsNoLongerEnabledRevokesItsButtons() {
+        when(mapper.selectList(any())).thenReturn(List.of(
+                catalog(1L, "System", "/system", "system:read"),
+                menu(2L, 1L, "SystemUser", "/system/user", "system:user:read"),
+                button(3L, 2L, "UserCreate", "system:user:create"),
+                // Menu 4 is disabled and therefore absent; its button is still enabled.
+                button(5L, 4L, "RoleAssign", "system:role:assign")));
+        when(authorities.isAdmin(USER_ID)).thenReturn(true);
+
+        assertThat(service.codesFor(USER_ID))
+                .containsExactlyInAnyOrder("system:read", "system:user:read", "system:user:create");
+
+        when(authorities.isAdmin(USER_ID)).thenReturn(false);
+        when(authorities.permissionCodes(USER_ID))
+                .thenReturn(List.of("system:read", "system:user:read", "system:user:create",
+                        "system:role:assign"));
+
+        assertThat(service.codesFor(USER_ID))
+                .containsExactlyInAnyOrder("system:read", "system:user:read", "system:user:create");
+        assertThat(service.routesFor(USER_ID)).extracting(RouteVO::path).containsExactly("/system");
+    }
+
+    @Test
+    void updateRecordsTheFieldsItChanged() {
+        SysPermission node = menu(2L, 1L, "SystemUser", "/system/user", "system:user:read");
+        node.setTitle("用户管理");
+        when(mapper.selectById(2L)).thenReturn(node);
+        when(mapper.selectById(1L)).thenReturn(catalog(1L, "System", "/system", "system:read"));
+        when(mapper.selectCount(any())).thenReturn(0L);
+        AuditTrail.drain();
+
+        service.update(2L, new PermissionRequest(
+                1L, PermissionType.MENU, "SystemUser", "/system/user", "/system/user/index",
+                null, "system:user:read", "账号管理", null, 20,
+                PermissionStatus.DISABLED, false, true));
+
+        assertThat(AuditTrail.drain())
+                .containsEntry("title", "用户管理->账号管理")
+                .containsEntry("sort", "10->20")
+                .containsEntry("status", "ENABLED->DISABLED")
+                .containsEntry("visible", "true->false")
+                .containsEntry("keepAlive", "false->true")
+                .doesNotContainKeys("parentId", "type", "name", "path", "component", "code");
+    }
+
+    @Test
+    void updatingABuiltInButtonIgnoresThePresentationFieldsItCannotCarry() {
+        SysPermission node = builtIn(button(3L, 2L, "UserCreate", "system:user:create"));
+        when(mapper.selectById(3L)).thenReturn(node);
+        when(mapper.selectById(2L))
+                .thenReturn(menu(2L, 1L, "SystemUser", "/system/user", "system:user:read"));
+        when(mapper.selectCount(any())).thenReturn(0L);
+
+        PermissionVO updated = service.update(3L, new PermissionRequest(
+                2L, PermissionType.BUTTON, "UserCreate", null, null,
+                "/system/user", "system:user:create", "新建用户", "lucide:plus", 10,
+                PermissionStatus.ENABLED, false, true));
+
+        // A button has no route of its own, so redirect/icon/keep-alive are dropped rather than
+        // stored and later handed to vben as if it were a page.
+        assertThat(updated.redirect()).isNull();
+        assertThat(updated.icon()).isNull();
+        assertThat(updated.keepAlive()).isFalse();
+        assertThat(updated.visible()).isTrue();
+        assertThat(updated.title()).isEqualTo("新建用户");
+    }
+
     // --- fixtures --------------------------------------------------------------
 
     private static List<SysPermission> sampleTree() {

@@ -78,15 +78,25 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
   );
 
   // token过期的处理
-  client.addResponseInterceptor(
-    authenticateResponseInterceptor({
-      client,
-      doReAuthenticate,
-      doRefreshToken,
-      enableRefreshToken: preferences.app.enableRefreshToken,
-      formatToken,
-    }),
-  );
+  // 先单独构造，登录接口本身的 401 是「账号或密码错误」，不能当作令牌过期处理：
+  // 那样会清空令牌、调用 logout，并把登录页地址塞进 redirect 参数。
+  // 登录请求的错误直接放行给下面的 errorMessageResponseInterceptor 展示后端文案。
+  const authenticateInterceptor = authenticateResponseInterceptor({
+    client,
+    doReAuthenticate,
+    doRefreshToken,
+    enableRefreshToken: preferences.app.enableRefreshToken,
+    formatToken,
+  });
+
+  client.addResponseInterceptor({
+    rejected: (error) => {
+      if (error?.config?.url?.includes('/auth/login')) {
+        throw error;
+      }
+      return authenticateInterceptor.rejected?.(error);
+    },
+  });
 
   // 通用的错误处理,如果没有进入上面的错误处理逻辑，就会进入这里
   client.addResponseInterceptor(
